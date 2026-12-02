@@ -1,6 +1,7 @@
 import { applyPatch, nextMover, type RoomPatch, type RoomSnapshot } from '@relay-chess/game';
 import { io as connect } from 'socket.io-client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { bucket } from '../src/leaderboard';
 import { gapsOf, next, nextState, roomOf, sleep, startServer, type Player } from './helpers';
 
 let t: Awaited<ReturnType<typeof startServer>>;
@@ -54,6 +55,38 @@ describe('socket auth', () => {
     const err = await new Promise<Error>((r) => s.once('connect_error', r));
     expect(err.message).toBe('unauthorized');
     s.disconnect();
+  });
+});
+
+describe('daily activity', () => {
+  const today = () => bucket('daily', new Date()).key;
+
+  it('connecting counts you once for the day; signing in is noted', async () => {
+    const g = await t.guest();
+    await t.client(g.token);
+    await t.client(g.token); // a second tab
+    await sleep(20);
+    expect(await t.store.activeOn(today())).toMatchObject([{ playerId: g.user.id, day: today(), guest: true, games: 0 }]);
+
+    const a = await t.signIn('rook@example.com', g.token);
+    await t.client(a.token);
+    await sleep(20);
+    expect(await t.store.activeOn(today())).toMatchObject([{ playerId: g.user.id, guest: false, games: 0 }]);
+  });
+
+  it('a finished game counts for everyone in it', async () => {
+    const ps = await Promise.all([1, 2, 3, 4].map(() => t.player()));
+    const room = await privateRoom(ps);
+    await play(ps, room.id, FOOLS_MATE);
+    await t.server.rooms.get(room.id)!.saved;
+    const active = await t.store.activeOn(today());
+    expect(active.map((a) => a.playerId).sort()).toEqual(ps.map((p) => p.user.id).sort());
+    expect(active.every((a) => a.games === 1 && a.guest)).toBe(true);
+
+    const { days } = (await t.api('/stats/daily?days=3')).body;
+    expect(days).toHaveLength(3);
+    expect(days[0]).toEqual({ day: today(), players: 4, signedIn: 0, played: 4 });
+    expect(days[1]).toMatchObject({ players: 0, signedIn: 0, played: 0 });
   });
 });
 

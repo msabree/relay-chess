@@ -1,13 +1,13 @@
 import cors from 'cors';
 import express, { type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import { toNodeHandler } from 'better-auth/node';
-import { contactSchema, USERNAME, type Announcement } from '@relay-chess/game';
+import { accountSettingsSchema, contactSchema, USERNAME, type Announcement } from '@relay-chess/game';
 import { createCaptcha } from './captcha';
 import { z } from 'zod';
 import { bearer, cleanNickname, newGuest, NICKNAME, signAccessToken, verifyAccessToken, type Identity } from './auth';
 import type { Accounts } from './accounts';
 import type { Config } from './config';
-import { leaderboardPage, leaderboardPosition, PERIODS } from './leaderboard';
+import { bucket, leaderboardPage, leaderboardPosition, PERIODS } from './leaderboard';
 import type { GameRecord, Store } from './store/types';
 import type { Supporters } from './supporters';
 
@@ -156,6 +156,31 @@ export function createHttpApp({ config, store, accounts, liveGames, playing, ret
   app.get('/me', requireAuth, (req, res) => res.json({ user: me(req.who!) }));
 
   /**
+   * Settings that follow your account (Authorization: Bearer <session token>).
+   * Guests keep theirs on the device.
+   */
+  app.get(
+    '/account/settings',
+    wrap(async (req, res) => {
+      const user = await accounts.sessionUser(req.headers);
+      if (!user) return res.status(401).json({ error: 'unauthorized' });
+      res.json({ settings: accounts.settings(user) });
+    }),
+  );
+
+  /** Change some settings; the rest stay as they are. Returns all of them. */
+  app.patch(
+    '/account/settings',
+    wrap(async (req, res) => {
+      const user = await accounts.sessionUser(req.headers);
+      if (!user) return res.status(401).json({ error: 'unauthorized' });
+      const body = accountSettingsSchema.safeParse(req.body);
+      if (!body.success) return res.status(400).json({ error: 'invalid-settings' });
+      res.json({ settings: await accounts.saveSettings(user, body.data) });
+    }),
+  );
+
+  /**
    * Delete your account (Authorization: Bearer <session token>). The profile
    * disappears and the username is frozen: nobody can take it again, so old
    * games that show it stay unambiguous. Games stay in the records, but the player
@@ -227,6 +252,27 @@ export function createHttpApp({ config, store, accounts, liveGames, playing, ret
         gamesPlayed = { n: config.LEGACY_GAMES_PLAYED + (await store.countGames()), at: Date.now() };
       }
       res.json({ gamesPlayed: gamesPlayed.n });
+    }),
+  );
+
+  /**
+   * Daily active players, newest day first (UTC days, today included so far):
+   *   curl -s $SERVER/stats/daily?days=30
+   * Head counts only, no player ids. Cached for a minute.
+   */
+  const daily = new Map<number, { at: number; days: unknown[] }>();
+  app.get(
+    '/stats/daily',
+    wrap(async (req, res) => {
+      const n = Math.min(Math.max(Math.trunc(Number(req.query.days)) || 30, 1), 90);
+      let hit = daily.get(n);
+      if (!hit || Date.now() - hit.at > 60_000) {
+        const keys = Array.from({ length: n }, (_, i) => bucket('daily', new Date(Date.now() - i * 864e5)).key);
+        const found = new Map((await store.dailyActive(keys[n - 1]!, keys[0]!)).map((d) => [d.day, d]));
+        hit = { at: Date.now(), days: keys.map((day) => found.get(day) ?? { day, players: 0, signedIn: 0, played: 0 }) };
+        daily.set(n, hit);
+      }
+      res.json({ days: hit.days });
     }),
   );
 

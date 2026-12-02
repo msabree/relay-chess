@@ -169,6 +169,9 @@ export async function tokenRejected(token: string | null) {
 
 export const getToken = () => read()?.token ?? null;
 
+/** The account session when signed in, else null. */
+export const getSession = () => read()?.session ?? null;
+
 /** After a rename the server returns a fresh token with the new name. */
 export const setPlayer = (token: string, user: Me) => {
   const cur = read();

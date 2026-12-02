@@ -1,4 +1,4 @@
-import type { AnnouncementDoc, ContactMessage, GameRecord, Score, Store, Supporter } from './types';
+import type { Activity, AnnouncementDoc, ContactMessage, GameRecord, Score, Store, Supporter } from './types';
 
 /** Everything in process memory. Default for local dev and tests. */
 export function createMemoryStore(): Store & { contacts: ContactMessage[]; announcements: AnnouncementDoc[]; supporters: Map<string, Supporter> } {
@@ -8,6 +8,7 @@ export function createMemoryStore(): Store & { contacts: ContactMessage[]; annou
   const retired = new Set<string>();
   const supporters = new Map<string, Supporter>();
   const retiredNames = new Set<string>();
+  const activity = new Map<string, Activity>();
   /** none by default; tests (or a dev) can push some */
   const announcements: AnnouncementDoc[] = [];
   const copy = <T>(v: T): T => structuredClone(v);
@@ -83,6 +84,26 @@ export function createMemoryStore(): Store & { contacts: ContactMessage[]; annou
     },
     async deleteScores(userIds) {
       for (const [k, sc] of scores) if (userIds.includes(sc.userId)) scores.delete(k);
+    },
+    async markActive({ playerId, day, guest, at, games = 0 }) {
+      const id = `${playerId}|${day}`;
+      const cur = activity.get(id) ?? { playerId, day, guest, games: 0, firstSeen: at, lastSeen: at };
+      activity.set(id, { ...cur, guest: cur.guest && guest, games: cur.games + games, lastSeen: at });
+    },
+    async activeOn(day) {
+      return [...activity.values()].filter((a) => a.day === day).map(copy);
+    },
+    async dailyActive(from, to) {
+      const days = new Map<string, { day: string; players: number; signedIn: number; played: number }>();
+      for (const a of activity.values()) {
+        if (a.day < from || a.day > to) continue;
+        const d = days.get(a.day) ?? { day: a.day, players: 0, signedIn: 0, played: 0 };
+        d.players++;
+        if (!a.guest) d.signedIn++;
+        if (a.games > 0) d.played++;
+        days.set(a.day, d);
+      }
+      return [...days.values()];
     },
     async liveAnnouncements(now) {
       return announcements

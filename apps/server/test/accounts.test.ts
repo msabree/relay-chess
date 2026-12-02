@@ -199,6 +199,35 @@ describe('profiles', () => {
   });
 });
 
+describe('account settings', () => {
+  it('needs a signed-in session', async () => {
+    const g = await t.guest();
+    expect((await t.api('/account/settings')).status).toBe(401);
+    expect((await t.api('/account/settings', { token: g.token })).status).toBe(401);
+    expect((await t.api('/account/settings', { method: 'PATCH', token: g.token, json: { board: 'blue' } })).status).toBe(401);
+  });
+
+  it('starts empty, merges changes and follows the account to another device', async () => {
+    const a = await t.signIn('rook@example.com');
+    expect((await t.api('/account/settings', { token: a.session })).body).toEqual({ settings: {} });
+    expect((await t.api('/account/settings', { method: 'PATCH', token: a.session, json: { board: 'blue' } })).body).toEqual({ settings: { board: 'blue' } });
+    expect((await t.api('/account/settings', { method: 'PATCH', token: a.session, json: { arena: 'night' } })).body).toEqual({
+      settings: { board: 'blue', arena: 'night' },
+    });
+    const again = await t.signIn('rook@example.com');
+    expect((await t.api('/account/settings', { token: again.session })).body).toEqual({ settings: { board: 'blue', arena: 'night' } });
+  });
+
+  it('rejects bad values and ignores settings it does not know', async () => {
+    const a = await t.signIn('rook@example.com');
+    expect((await t.api('/account/settings', { method: 'PATCH', token: a.session, json: { board: 5 } })).status).toBe(400);
+    expect((await t.api('/account/settings', { method: 'PATCH', token: a.session, json: { board: 'x'.repeat(41) } })).status).toBe(400);
+    expect((await t.api('/account/settings', { method: 'PATCH', token: a.session, json: { board: 'green', nope: 1 } })).body).toEqual({
+      settings: { board: 'green' },
+    });
+  });
+});
+
 describe('grey check in rooms', () => {
   it('signed-in players carry it on their seat, in the crowd and in chat; guests do not', async () => {
     const a = await t.signIn('rook@example.com');

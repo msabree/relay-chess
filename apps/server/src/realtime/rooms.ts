@@ -31,7 +31,7 @@ import {
   type TimeControl,
 } from '@relay-chess/game';
 import type { Identity } from '../auth';
-import { recordOutcomes } from '../leaderboard';
+import { bucket, recordOutcomes } from '../leaderboard';
 import { outcomes, toGameRecord } from '../records';
 import type { Store } from '../store/types';
 
@@ -530,8 +530,13 @@ export class RoomService {
     const g = room.game;
     if (g.result?.reason === 'aborted' || g.moves.length === 0) return;
     try {
-      await this.deps.store.saveGame(toGameRecord(g, new Date(this.now())));
-      await recordOutcomes(this.deps.store, outcomes(g), new Date(this.now()));
+      const at = new Date(this.now());
+      const record = toGameRecord(g, at);
+      await this.deps.store.saveGame(record);
+      await recordOutcomes(this.deps.store, outcomes(g), at);
+      // daily activity: everyone in the game played today
+      const day = bucket('daily', at).key;
+      await Promise.all(record.userIds.map((playerId) => this.deps.store.markActive({ playerId, day, guest: room.guests.has(playerId), at, games: 1 })));
     } catch (err) {
       this.log(`failed to save result for room ${room.id}`, err);
     }

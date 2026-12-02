@@ -11,6 +11,7 @@ import type { Server } from 'socket.io';
 import { z } from 'zod';
 import { verifyAccessToken, type Identity } from '../auth';
 import type { Config } from '../config';
+import { bucket } from '../leaderboard';
 import type { Store } from '../store/types';
 import { Matchmaker } from './matchmaking';
 import { Parties, PARTY_ID } from './parties';
@@ -134,9 +135,23 @@ export function attachRealtime(io: IO, deps: { config: Config; store: Store; ret
     next();
   });
 
+  // Daily activity: one write per player per day (per process), on their first connection.
+  let today = '';
+  const seenToday = new Set<string>();
+  const visited = (who: Identity) => {
+    const at = new Date();
+    const day = bucket('daily', at).key;
+    if (day !== today) (seenToday.clear(), (today = day));
+    const key = `${who.id}|${who.guest}`; // signing in during the day is noted too
+    if (seenToday.has(key)) return;
+    seenToday.add(key);
+    store.markActive({ playerId: who.id, day, guest: who.guest, at }).catch((e) => console.error('could not record activity', e));
+  };
+
   io.on('connection', (socket) => {
     socket.emit('server:hello', { bootId: BOOT_ID });
     const who = socket.data.who;
+    visited(who);
     socket.join(`user:${who.id}`);
     online.set(who.id, (online.get(who.id) ?? 0) + 1);
     statsDirty = true;

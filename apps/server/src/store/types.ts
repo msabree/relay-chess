@@ -69,6 +69,34 @@ export interface Supporter {
 }
 
 /**
+ * One player's activity on one UTC day; one document per player per day.
+ * Daily active users = documents for a day; how often someone plays = their
+ * documents over a range.
+ */
+export interface Activity {
+  playerId: string;
+  /** UTC day, e.g. "2026-10-02" */
+  day: string;
+  /** false once they were signed in at any point that day */
+  guest: boolean;
+  /** games finished that day */
+  games: number;
+  firstSeen: Date;
+  lastSeen: Date;
+}
+
+/** How many players were around on one UTC day. */
+export interface DailyActive {
+  day: string;
+  /** everyone who opened the site or app */
+  players: number;
+  /** of those, signed in */
+  signedIn: number;
+  /** of those, finished at least one game */
+  played: number;
+}
+
+/**
  * A banner document, as you'd write it in the `announcements` collection:
  *   { text: "We're live on Product Hunt", link: "https://...", linkText: "Upvote us",
  *     tone: "info", active: true, startsAt: ISODate(...), endsAt: ISODate(...), order: 0 }
@@ -111,6 +139,12 @@ export interface Store {
   deleteSupporter(playerId: string): Promise<void>;
   /** Newest finished games any of these players were in. */
   gamesFor(userIds: string[], limit: number): Promise<GameRecord[]>;
+  /** Note that a player was here on `day` (created on first sight), adding `games` finished games. */
+  markActive(a: { playerId: string; day: string; guest: boolean; at: Date; games?: number }): Promise<void>;
+  /** Everyone active on a day. */
+  activeOn(day: string): Promise<Activity[]>;
+  /** Head counts per day, for days `from` to `to` inclusive. Days with nobody are left out. */
+  dailyActive(from: string, to: string): Promise<DailyActive[]>;
   /** Live banners right now, in order. */
   liveAnnouncements(now: Date): Promise<(AnnouncementDoc & { id: string })[]>;
 

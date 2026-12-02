@@ -1,5 +1,5 @@
 import { MongoClient, type Collection, type Document } from 'mongodb';
-import type { AnnouncementDoc, ContactMessage, GameRecord, Score, Store, Supporter } from './types';
+import type { Activity, AnnouncementDoc, ContactMessage, DailyActive, GameRecord, Score, Store, Supporter } from './types';
 
 const strip = <T extends Document>(d: T | null) => {
   if (!d) return null;
@@ -23,6 +23,7 @@ export async function createMongoStore(url: string, dbName: string): Promise<Sto
   const retired: Collection<{ _id: string; at: Date }> = db.collection('retired_players');
   const supporters: Collection<Omit<Supporter, 'playerId'> & { _id: string }> = db.collection('supporters');
   const retiredNames: Collection<{ _id: string; at: Date }> = db.collection('retired_names');
+  const activity: Collection<Activity> = db.collection('activity');
 
   // Games used to expire after 30 days. Drop that TTL index if an older deploy created it.
   await games.dropIndex('timestamp_1').catch(() => {});
@@ -33,6 +34,8 @@ export async function createMongoStore(url: string, dbName: string): Promise<Sto
     games.createIndex({ userIds: 1, timestamp: -1 }),
     scores.createIndex({ period: 1, key: 1, userId: 1 }, { unique: true }),
     scores.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+    activity.createIndex({ playerId: 1, day: 1 }, { unique: true }),
+    activity.createIndex({ day: 1 }),
   ]);
 
   return {
@@ -104,6 +107,33 @@ export async function createMongoStore(url: string, dbName: string): Promise<Sto
     },
     async deleteScores(userIds) {
       await scores.deleteMany({ userId: { $in: userIds } });
+    },
+    async markActive({ playerId, day, guest, at, games = 0 }) {
+      await activity.updateOne(
+        { playerId, day },
+        // a guest who signs in during the day counts as signed in; it never flips back
+        { $setOnInsert: { firstSeen: at, ...(guest ? { guest: true } : {}) }, $set: { lastSeen: at, ...(guest ? {} : { guest: false }) }, $inc: { games } },
+        { upsert: true },
+      );
+    },
+    async activeOn(day) {
+      return (await activity.find({ day }).toArray()).map((d) => strip(d) as Activity);
+    },
+    async dailyActive(from, to) {
+      const rows = await activity
+        .aggregate<{ _id: string; players: number; signedIn: number; played: number }>([
+          { $match: { day: { $gte: from, $lte: to } } },
+          {
+            $group: {
+              _id: '$day',
+              players: { $sum: 1 },
+              signedIn: { $sum: { $cond: [{ $eq: ['$guest', false] }, 1, 0] } },
+              played: { $sum: { $cond: [{ $gt: ['$games', 0] }, 1, 0] } },
+            },
+          },
+        ])
+        .toArray();
+      return rows.map(({ _id, ...r }): DailyActive => ({ day: _id, ...r }));
     },
     async liveAnnouncements(now) {
       const docs = await announcements

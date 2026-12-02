@@ -1,4 +1,4 @@
-import { toUsername, USERNAME } from '@relay-chess/game';
+import { toAccountSettings, toUsername, USERNAME, type AccountSettings } from '@relay-chess/game';
 import { betterAuth } from 'better-auth';
 import { memoryAdapter } from 'better-auth/adapters/memory';
 import { mongodbAdapter } from 'better-auth/adapters/mongodb';
@@ -67,6 +67,8 @@ export function createAccounts(config: Config, db: Db | undefined, mail: Mailer,
         linkedPlayerIds: { type: 'string[]', required: false, input: false },
         /** set once the player has chosen their username after signing up */
         namePicked: { type: 'boolean', required: false, input: false },
+        /** settings that follow the account across devices (AccountSettings) */
+        settings: { type: 'json', required: false, input: false },
       },
     },
     session: { modelName: MODELS.session, expiresIn: 60 * 60 * 24 * 90 },
@@ -92,6 +94,7 @@ export function createAccounts(config: Config, db: Db | undefined, mail: Mailer,
     username?: string | null;
     linkedPlayerIds?: string[] | null;
     namePicked?: boolean | null;
+    settings?: unknown;
   };
   const ctx = () => auth.$context;
 
@@ -203,6 +206,16 @@ export function createAccounts(config: Config, db: Db | undefined, mail: Mailer,
 
     /** Has this account chosen a valid username yet? New accounts, and older ones with spaces in their name, must. */
     needsName: (user: AccountUser) => !user.namePicked || !USERNAME.test(user.username ?? ''),
+
+    /** The account's saved settings. */
+    settings: (user: AccountUser): AccountSettings => toAccountSettings(user.settings),
+
+    /** Merge a change into the account's settings; returns all of them. */
+    async saveSettings(user: AccountUser, patch: AccountSettings): Promise<AccountSettings> {
+      const settings = { ...toAccountSettings(user.settings), ...patch };
+      await update(user.id, { settings });
+      return settings;
+    },
 
     /** Delete an account: its sessions, sign-in methods and the user (which frees the name). */
     async remove(user: AccountUser) {
