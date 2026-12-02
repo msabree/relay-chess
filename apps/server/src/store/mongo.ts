@@ -64,6 +64,17 @@ export async function createMongoStore(url: string, dbName: string): Promise<Sto
         { upsert: true },
       );
     },
+    async mergeScores(from, into, name) {
+      for (const sc of await scores.find({ userId: from }).toArray()) {
+        await scores.updateOne(
+          { period: sc.period, key: sc.key, userId: into },
+          { $set: { name, expiresAt: sc.expiresAt }, $inc: { wins: sc.wins, losses: sc.losses, draws: sc.draws } },
+          { upsert: true },
+        );
+        // only what was moved: a game finishing in between is merged on the next pass
+        await scores.deleteOne({ _id: sc._id });
+      }
+    },
     async listScores(period, key) {
       const docs = await scores.find({ period, key }).toArray();
       return docs.map((d) => strip(d) as Score);

@@ -127,6 +127,8 @@ export interface Store {
 
   /** Add one result to a player's score for a period, creating it if needed. */
   addScore(s: Omit<Score, 'wins' | 'losses' | 'draws'> & { outcome: 'win' | 'loss' | 'draw' }): Promise<void>;
+  /** Move one player's scores onto another (a guest who turned out to be an account's player). */
+  mergeScores(from: string, into: string, name: string): Promise<void>;
   /** Every score in one bucket; small enough to rank in memory. */
   listScores(period: Period, key: string): Promise<Score[]>;
 

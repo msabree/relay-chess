@@ -42,6 +42,15 @@ export function createMemoryStore(): Store & { contacts: ContactMessage[]; annou
       else cur.draws++;
       scores.set(id, cur);
     },
+    async mergeScores(from, into, name) {
+      for (const [k, sc] of [...scores]) {
+        if (sc.userId !== from) continue;
+        const id = `${sc.period}|${sc.key}|${into}`;
+        const cur = scores.get(id) ?? { ...sc, userId: into, wins: 0, losses: 0, draws: 0 };
+        scores.set(id, { ...cur, name, wins: cur.wins + sc.wins, losses: cur.losses + sc.losses, draws: cur.draws + sc.draws });
+        scores.delete(k);
+      }
+    },
     async listScores(period, key) {
       return [...scores.values()].filter((s) => s.period === period && s.key === key).map(copy);
     },

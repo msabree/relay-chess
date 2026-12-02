@@ -145,6 +145,21 @@ describe('profiles', () => {
     expect((await t.api('/leaderboard?period=daily')).body.rows[0]).toMatchObject({ userId: laptop.user.id, username: toUsername(phone.user.username), verified: true });
   });
 
+  it('signing in on a second device folds that guest\'s scores into yours: one leaderboard row', async () => {
+    const phone = await t.guest();
+    const a = await t.signIn('rook@example.com', phone.token);
+    const laptop = await t.guest();
+    const key = bucket('daily', new Date()).key;
+    const expiresAt = new Date(Date.now() + 864e5);
+    await t.store.addScore({ period: 'daily', key, userId: a.user.id, name: a.user.username, expiresAt, outcome: 'draw' });
+    await t.store.addScore({ period: 'daily', key, userId: laptop.user.id, name: laptop.user.username, expiresAt, outcome: 'draw' });
+    await t.store.addScore({ period: 'daily', key, userId: laptop.user.id, name: laptop.user.username, expiresAt, outcome: 'loss' });
+    await t.signIn('rook@example.com', laptop.token);
+    const board = (await t.api('/leaderboard?period=daily')).body;
+    expect(board.total).toBe(1);
+    expect(board.rows[0]).toMatchObject({ userId: a.user.id, username: a.user.username, wins: 0, losses: 1, draws: 2, verified: true });
+  });
+
   it('accounts get the check mark on their profile and the leaderboard', async () => {
     const g = await t.guest();
     const a = await t.signIn('rook@example.com', g.token);

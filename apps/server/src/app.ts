@@ -23,7 +23,14 @@ export function createServer(config: Config, store: Store, opts: { abandonMs?: n
     (keys) => keys.forEach((k) => retiredNames.add(k)),
     (e) => console.error('could not load retired names', e),
   );
-  const accounts = createAccounts(config, store.db, mail ?? resendMailer(config), (key) => retiredNames.has(key));
+  const accounts = createAccounts(
+    config,
+    store.db,
+    mail ?? resendMailer(config),
+    (key) => retiredNames.has(key),
+    // the guest's scores so far join the account's: one leaderboard row per person
+    (guestId, playerId, name) => store.mergeScores(guestId, playerId, name),
+  );
   // Supporter memberships (Stripe). Off when the Stripe env vars aren't set.
   const supporters = createSupporters(store, billing === undefined ? stripeBilling(config) : billing, retired, now);
   let realtime: ReturnType<typeof attachRealtime> | undefined;

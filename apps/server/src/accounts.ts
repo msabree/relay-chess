@@ -45,8 +45,17 @@ export function resendMailer(config: Config): Mailer {
 
 const MODELS = { user: 'auth_users', session: 'auth_sessions', account: 'auth_accounts', verification: 'auth_verifications' };
 
-/** `nameRetired`: lower-case usernames of deleted accounts, which stay taken for good. */
-export function createAccounts(config: Config, db: Db | undefined, mail: Mailer, nameRetired: (key: string) => boolean = () => false) {
+/**
+ * `nameRetired`: lower-case usernames of deleted accounts, which stay taken for good.
+ * `onLinked`: a guest id was just linked to an account (signing in on another device).
+ */
+export function createAccounts(
+  config: Config,
+  db: Db | undefined,
+  mail: Mailer,
+  nameRetired: (key: string) => boolean = () => false,
+  onLinked: (guestId: string, playerId: string, name: string) => Promise<void> = async () => {},
+) {
   const auth = betterAuth({
     secret: config.AUTH_SECRET,
     baseURL: config.SERVER_URL ?? `http://localhost:${config.PORT}`,
@@ -170,6 +179,7 @@ export function createAccounts(config: Config, db: Db | undefined, mail: Mailer,
         const linked = user.linkedPlayerIds ?? [];
         if (guest?.guest && guest.id !== user.playerId && !linked.includes(guest.id) && !(await findByPlayer(guest.id))) {
           await update(user.id, { linkedPlayerIds: [...linked, guest.id].slice(-20) });
+          await onLinked(guest.id, user.playerId, user.username);
         }
         return { id: user.playerId, name: user.username, guest: false };
       }
