@@ -83,6 +83,10 @@ export function createAccounts(
     session: { modelName: MODELS.session, expiresIn: 60 * 60 * 24 * 90 },
     account: { modelName: MODELS.account },
     verification: { modelName: MODELS.verification },
+    // Rate limits are per client IP. Render appends to X-Forwarded-For (several
+    // addresses, which Better Auth won't trust), so read the single address its
+    // Cloudflare edge sets. Without the header (local dev) all clients share one bucket.
+    advanced: { ipAddress: { ipAddressHeaders: ['cf-connecting-ip'] } },
     plugins: [
       bearer(),
       emailOTP({
