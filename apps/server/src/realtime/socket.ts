@@ -11,6 +11,7 @@ import type { Server } from 'socket.io';
 import { z } from 'zod';
 import { verifyAccessToken, type Identity } from '../auth';
 import type { Config } from '../config';
+import { bucket } from '../leaderboard';
 import type { Store } from '../store/types';
 import { Matchmaker } from './matchmaking';
 import { Parties, PARTY_ID } from './parties';
@@ -44,7 +45,7 @@ const S = {
   partyQueue: z.object({ partyId: z.string().regex(PARTY_ID), timeControl: queueTimeControl }),
 };
 
-export function attachRealtime(io: IO, deps: { config: Config; store: Store; abandonMs?: number; lobbyMs?: number; flushMs?: number; liveFlushMs?: number }) {
+export function attachRealtime(io: IO, deps: { config: Config; store: Store; retired?: ReadonlySet<string>; isSupporter?: (playerId: string) => boolean; abandonMs?: number; lobbyMs?: number; flushMs?: number; liveFlushMs?: number }) {
   const { config, store } = deps;
   const online = new Map<string, number>();
   let statsDirty = false;
@@ -57,6 +58,7 @@ export function attachRealtime(io: IO, deps: { config: Config; store: Store; aba
     store,
     abandonMs: deps.abandonMs,
     lobbyMs: deps.lobbyMs,
+    isSupporter: deps.isSupporter,
     // Small patches by default; the whole room only when a patch can't say it.
     onState: (r) => {
       const patch = rooms.patch(r);
@@ -125,16 +127,31 @@ export function attachRealtime(io: IO, deps: { config: Config; store: Store; aba
   io.use((socket, next) => {
     const token = socket.handshake.auth?.token;
     const who = typeof token === 'string' ? verifyAccessToken(config.AUTH_SECRET, token) : null;
-    if (!who) return next(new Error('unauthorized'));
+    // A deleted account's players can't come back on an old token.
+    if (!who || deps.retired?.has(who.id)) return next(new Error('unauthorized'));
     socket.data.who = who;
     socket.data.rooms = new Set();
     socket.data.parties = new Set();
     next();
   });
 
+  // Daily activity: one write per player per day (per process), on their first connection.
+  let today = '';
+  const seenToday = new Set<string>();
+  const visited = (who: Identity) => {
+    const at = new Date();
+    const day = bucket('daily', at).key;
+    if (day !== today) (seenToday.clear(), (today = day));
+    const key = `${who.id}|${who.guest}`; // signing in during the day is noted too
+    if (seenToday.has(key)) return;
+    seenToday.add(key);
+    store.markActive({ playerId: who.id, day, guest: who.guest, at }).catch((e) => console.error('could not record activity', e));
+  };
+
   io.on('connection', (socket) => {
     socket.emit('server:hello', { bootId: BOOT_ID });
     const who = socket.data.who;
+    visited(who);
     socket.join(`user:${who.id}`);
     online.set(who.id, (online.get(who.id) ?? 0) + 1);
     statsDirty = true;
