@@ -27,6 +27,7 @@ export interface RoomSnapshot {
   isPrivate: boolean;
   /** friend room the players opened up: it shows on live games */
   watchable: boolean;
+  hiddenBoard?: boolean;
   /** players turned off spectator chat while the game is on */
   spectatorsMuted: boolean;
   createdAt: number;
@@ -47,6 +48,10 @@ export interface RoomSnapshot {
   serverNow: number;
   /** goes up by one with every change; patches build on it */
   v: number;
+}
+
+export function roomChatPaused(room?: Pick<RoomSnapshot, 'hiddenBoard' | 'game'>): boolean {
+  return !!room?.hiddenBoard && room.game.status === 'playing';
 }
 
 /**
@@ -107,6 +112,7 @@ export interface ClientToServerEvents {
   'room:leave': (p: RoomRef) => void;
   'room:seat': (p: RoomRef & { team: Color | 'spectator' }, ack: Cb) => void;
   'room:time': (p: RoomRef & { timeControl: string }, ack: Cb) => void;
+  'room:hiddenBoard': (p: RoomRef & { enabled: boolean }, ack: Cb) => void;
   'room:watchable': (p: RoomRef & { watchable: boolean }, ack: Cb) => void;
   'room:mute-spectators': (p: RoomRef & { muted: boolean }, ack: Cb) => void;
   'game:move': (p: RoomRef & { from: string; to: string; promotion?: string }, ack: Cb) => void;

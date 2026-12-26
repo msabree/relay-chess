@@ -19,6 +19,7 @@ const useChessRoom = (roomId: string) => {
     if (!socket || !connected || !roomId) return;
     let current: RoomSnapshot | null = null;
     let syncing = false;
+    let disposed = false;
     const commit = (next: RoomSnapshot) => {
       current = next;
       setRoom(next);
@@ -33,6 +34,7 @@ const useChessRoom = (roomId: string) => {
       if (syncing) return;
       syncing = true;
       request<{ room: RoomSnapshot }>(socket, 'room:join', { roomId }).then((res) => {
+        if (disposed) return;
         syncing = false;
         if (res.ok) {
           setError(null);
@@ -64,6 +66,9 @@ const useChessRoom = (roomId: string) => {
     socket.on('chat:message', onChat);
     resync();
     return () => {
+      disposed = true;
+      // Another teammate may take over while we are offline. Wait for a fresh view.
+      setRoom((prev) => prev?.game.hiddenPly !== undefined ? null : prev);
       socket.off('room:state', onState);
       socket.off('room:patch', onPatch);
       socket.off('room:crowd', onCrowd);
@@ -78,7 +83,7 @@ const useChessRoom = (roomId: string) => {
   );
 
   return {
-    room,
+    room: room?.id === roomId ? room : null,
     error,
     clockOffset,
     userId: user?._id ?? '',
@@ -92,6 +97,7 @@ const useChessRoom = (roomId: string) => {
     changeTeam: (team: Color | 'spectator') => request(socket, 'room:seat', { roomId, team }),
     /** timer in the web's "5,3" format */
     setTimer: (timer: string): Promise<Ack> => request(socket, 'room:time', { roomId, timeControl: toServerTimer(timer) }),
+    setHiddenBoard: (enabled: boolean): Promise<Ack> => request(socket, 'room:hiddenBoard', { roomId, enabled }),
     setWatchable: (watchable: boolean): Promise<Ack> => request(socket, 'room:watchable', { roomId, watchable }),
     setSpectatorsMuted: (muted: boolean): Promise<Ack> => request(socket, 'room:mute-spectators', { roomId, muted }),
   };

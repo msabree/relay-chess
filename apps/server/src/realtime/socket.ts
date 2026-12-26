@@ -36,6 +36,7 @@ const S = {
   create: z.object({ timeControl }),
   seat: z.object({ roomId, team: z.enum(['w', 'b', 'spectator']) }),
   time: z.object({ roomId, timeControl }),
+  hiddenBoard: z.object({ roomId, enabled: z.boolean() }),
   watchable: z.object({ roomId, watchable: z.boolean() }),
   muteSpectators: z.object({ roomId, muted: z.boolean() }),
   move: z.object({ roomId, from: square, to: square, promotion: z.enum(['q', 'r', 'b', 'n']).optional() }),
@@ -62,6 +63,14 @@ export function attachRealtime(io: IO, deps: { config: Config; store: Store; ret
     // Small patches by default; the whole room only when a patch can't say it.
     onState: (r) => {
       const patch = rooms.patch(r);
+      const viewer = patch && r.hiddenBoard ? rooms.boardViewer(r) : undefined;
+      if (patch && viewer) {
+        // Broadcast one redacted patch and one private patch across all joined tabs.
+        const audience = `room:${r.id}:user:${viewer}`;
+        io.to(`room:${r.id}`).except(audience).emit('room:patch', patch);
+        io.to(audience).emit('room:patch', { ...patch, game: { ...patch.game, fen: r.game.fen } });
+        return;
+      }
       if (patch) io.to(`room:${r.id}`).emit('room:patch', patch);
       else io.to(`room:${r.id}`).emit('room:state', rooms.snapshot(r));
     },
@@ -191,14 +200,15 @@ export function attachRealtime(io: IO, deps: { config: Config; store: Store; ret
         const r = rooms.join(p.roomId, who);
         if (!r.ok) return r;
         socket.data.rooms.add(p.roomId);
-        socket.join(`room:${p.roomId}`);
+        socket.join([`room:${p.roomId}`, `room:${p.roomId}:user:${who.id}`]);
       }
-      return { ok: true, room: rooms.snapshot(rooms.get(p.roomId)!) };
+      return { ok: true, room: rooms.snapshot(rooms.get(p.roomId)!, who.id) };
     });
 
     on('room:leave', S.roomRef, (p) => {
       if (!socket.data.rooms.delete(p.roomId)) return;
       socket.leave(`room:${p.roomId}`);
+      socket.leave(`room:${p.roomId}:user:${who.id}`);
       rooms.leave(p.roomId, who);
     });
 
@@ -208,6 +218,7 @@ export function attachRealtime(io: IO, deps: { config: Config; store: Store; ret
 
     on('room:seat', S.seat, guard((p) => done(rooms.seat(p.roomId, who, p.team))));
     on('room:time', S.time, guard((p) => done(rooms.setTime(p.roomId, who, parseTimeControl(p.timeControl) ?? null))));
+    on('room:hiddenBoard', S.hiddenBoard, guard((p) => done(rooms.setHiddenBoard(p.roomId, who, p.enabled))));
     on('room:watchable', S.watchable, guard((p) => done(rooms.setWatchable(p.roomId, who, p.watchable))));
     on('room:mute-spectators', S.muteSpectators, guard((p) => done(rooms.setSpectatorsMuted(p.roomId, who, p.muted))));
     on('game:move', S.move, guard((p) => done(rooms.move(p.roomId, who, p))));

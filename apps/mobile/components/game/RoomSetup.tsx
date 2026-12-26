@@ -18,7 +18,7 @@ const TIMERS = ['1,0', '3,2', ...TIMER_OPTIONS.map((t) => t.time)];
 /** Before the first move of a private game: invite, pick sides, pick the clock. */
 export default function RoomSetup() {
   const { c } = useTheme();
-  const { game, room, roomId, userId, teamColor, changeTeam, updateTimer, selectedTimer, setWatchable } =
+  const { game, room, roomId, userId, teamColor, changeTeam, updateTimer, selectedTimer, setHiddenBoard, setWatchable } =
     useContext(ChessGameContext);
   const [copied, setCopied] = useState(false);
   if (!game || !room) return null;
@@ -145,21 +145,42 @@ export default function RoomSetup() {
       <View style={[styles.watch, !seated && { opacity: 0.6 }]}>
         <View style={{ flex: 1 }}>
           <Text variant="small" style={{ fontWeight: '600' }}>
-            Allow anyone to watch
+            Hide board between turns
           </Text>
           <Text variant="caption" tone="subtle">
-            Shows this game on Live Games once it starts, so anyone can watch. Only people with the link can play.
+            You see the board only on your turn. Chat pauses after the first move. Chat and move history are available when the game ends.
           </Text>
         </View>
         <Switch
-          value={room.watchable}
+          value={!!room.hiddenBoard}
           disabled={!seated}
-          onValueChange={setWatchable}
+          onValueChange={setHiddenBoard}
           trackColor={{ true: c.accent, false: c.raised }}
           thumbColor="#FFFFFF"
-          accessibilityLabel="Allow anyone to watch"
+          accessibilityLabel="Hide board between turns"
         />
       </View>
+
+      {!room.hiddenBoard && (
+        <View style={[styles.watch, !seated && { opacity: 0.6 }]}>
+          <View style={{ flex: 1 }}>
+            <Text variant="small" style={{ fontWeight: '600' }}>
+              Allow anyone to watch
+            </Text>
+            <Text variant="caption" tone="subtle">
+              Shows this game on Live Games once it starts, so anyone can watch. Only people with the link can play.
+            </Text>
+          </View>
+          <Switch
+            value={room.watchable}
+            disabled={!seated}
+            onValueChange={setWatchable}
+            trackColor={{ true: c.accent, false: c.raised }}
+            thumbColor="#FFFFFF"
+            accessibilityLabel="Allow anyone to watch"
+          />
+        </View>
+      )}
 
       {room.spectators.length > 0 && (
         <Text variant="caption" tone="subtle">

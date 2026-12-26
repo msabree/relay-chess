@@ -62,6 +62,8 @@ export interface GameState {
   status: Status;
   /** players in seat order; seat order is relay order */
   teams: Record<Color, Player[]>;
+  /** Present in live hidden-board snapshots. History is omitted and only the mover gets a FEN. */
+  hiddenPly?: number;
   moves: PlayedMove[];
   fen: string;
   /** remaining time per side, as of turnStartedAt */

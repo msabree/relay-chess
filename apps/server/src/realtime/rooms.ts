@@ -10,9 +10,11 @@ import {
   join as joinTeam,
   leave as leaveTeam,
   msUntilFlag,
+  nextMover,
   remainingMs,
   offerDraw,
   resign,
+  roomChatPaused,
   setConnected,
   setTimeControl,
   takeSeat,
@@ -49,6 +51,7 @@ export interface Room {
   isPrivate: boolean;
   /** private room opened up to anyone: listed on live games */
   watchable: boolean;
+  hiddenBoard: boolean;
   /** players turned off spectator chat (applies while the game is on) */
   spectatorsMuted: boolean;
   createdAt: number;
@@ -134,11 +137,12 @@ export class RoomService {
     return this.rooms.size;
   }
 
-  create(opts: { isPrivate: boolean; isRematch?: boolean; watchable?: boolean; spectatorsMuted?: boolean; timeControl: TimeControl | null; teams?: Partial<Record<Color, Identity[]>> }): Room {
+  create(opts: { isPrivate: boolean; hiddenBoard?: boolean; isRematch?: boolean; watchable?: boolean; spectatorsMuted?: boolean; timeControl: TimeControl | null; teams?: Partial<Record<Color, Identity[]>> }): Room {
     const id = randomBytes(8).toString('base64url');
     const room: Room = {
       id,
       isPrivate: opts.isPrivate,
+      hiddenBoard: opts.hiddenBoard ?? false,
       watchable: opts.watchable ?? false,
       spectatorsMuted: opts.spectatorsMuted ?? false,
       createdAt: this.now(),
@@ -166,14 +170,28 @@ export class RoomService {
     return room;
   }
 
-  snapshot(room: Room): RoomSnapshot {
+  /** Only a seated mover with an opponent may receive a hidden position. */
+  boardViewer(room: Room): string | undefined {
+    return room.game.teams.b.length ? nextMover(room.game)?.id : undefined;
+  }
+
+  /** Live hidden rooms expose the ply count for clocks, never the move list. */
+  private gameFor(room: Room, viewerId?: string): GameState {
+    const { game } = room;
+    if (!room.hiddenBoard || game.status === 'over') return game;
+    const canSee = viewerId && viewerId === this.boardViewer(room);
+    return { ...game, hiddenPly: game.moves.length, moves: [], fen: canSee ? game.fen : '' };
+  }
+
+  snapshot(room: Room, viewerId?: string): RoomSnapshot {
     return {
       id: room.id,
       isPrivate: room.isPrivate,
+      hiddenBoard: room.hiddenBoard,
       watchable: room.watchable,
       spectatorsMuted: room.spectatorsMuted,
       createdAt: room.createdAt,
-      game: room.game,
+      game: this.gameFor(room, viewerId),
       spectators: [...room.spectators.values()].slice(0, SPECTATOR_SAMPLE),
       spectatorCount: room.spectators.size,
       chat: room.chat,
@@ -190,13 +208,16 @@ export class RoomService {
    * patch can't express the change, so the caller sends the whole room instead.
    */
   patch(room: Room): RoomPatch | null {
-    const { moves, ...game } = room.game;
+    // A patch cannot restore the previously withheld history, even for a short game.
+    if (room.hiddenBoard && room.game.status === 'over') return null;
+    const { moves, ...game } = this.gameFor(room);
     const added = moves.length - room.sentMoves;
     room.sentMoves = moves.length;
     if (added > 1) return null;
     return {
       id: room.id,
       isPrivate: room.isPrivate,
+      hiddenBoard: room.hiddenBoard,
       watchable: room.watchable,
       spectatorsMuted: room.spectatorsMuted,
       createdAt: room.createdAt,
@@ -290,12 +311,26 @@ export class RoomService {
     });
   }
 
+  setHiddenBoard(roomId: string, who: Identity, enabled: boolean): RoomResult {
+    const room = this.rooms.get(roomId);
+    if (!room) return fail('room-not-found');
+    if (!room.isPrivate || room.game.status !== 'waiting') return fail('not-waiting');
+    if (!colorOf(room.game, who.id)) return fail('not-seated');
+    if (room.hiddenBoard !== enabled) {
+      room.hiddenBoard = enabled;
+      if (enabled) room.watchable = false;
+      this.changed(room);
+    }
+    return { ok: true, value: room };
+  }
+
   /** Any seated player can open a friend room up to the live games list (or close it). */
   setWatchable(roomId: string, who: Identity, watchable: boolean): RoomResult {
     const room = this.rooms.get(roomId);
     if (!room) return fail('room-not-found');
     if (!colorOf(room.game, who.id)) return fail('not-seated');
     if (room.game.status === 'over') return fail('game-over');
+    if (room.hiddenBoard) return fail('hidden-board');
     if (room.watchable !== watchable) {
       room.watchable = watchable;
       this.changed(room);
@@ -344,6 +379,7 @@ export class RoomService {
     const next = this.create({
       isPrivate: room.isPrivate,
       isRematch: true,
+      hiddenBoard: room.hiddenBoard,
       watchable: room.watchable,
       spectatorsMuted: room.spectatorsMuted,
       timeControl: room.game.timeControl,
@@ -358,6 +394,7 @@ export class RoomService {
     const room = this.rooms.get(roomId);
     if (!room) return fail('room-not-found');
     if (!room.presence.has(who.id)) return fail('not-in-room');
+    if (roomChatPaused(room)) return fail('chat-paused');
     // Muted spectators can't hint mid-game; they can talk again once it's over.
     if (room.spectatorsMuted && room.game.status === 'playing' && !colorOf(room.game, who.id)) return fail('spectators-muted');
     const clean = text.trim().slice(0, 500);
@@ -418,7 +455,7 @@ export class RoomService {
    * hands out seats, so it must stay link-only.
    */
   private listed(r: Room) {
-    return !r.isPrivate || (r.watchable && r.game.status !== 'waiting');
+    return !r.hiddenBoard && (!r.isPrivate || (r.watchable && r.game.status !== 'waiting'));
   }
 
   /** Drop rooms nobody has touched for a while. */

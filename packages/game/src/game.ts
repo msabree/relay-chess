@@ -49,6 +49,7 @@ export function createGame(opts: {
 
 /** Color whose turn it is on the board. */
 export function turn(state: GameState): Color {
+  if (state.hiddenPly !== undefined) return state.hiddenPly % 2 ? 'b' : 'w';
   return state.fen.split(' ')[1] === 'b' ? 'b' : 'w';
 }
 
@@ -127,7 +128,7 @@ export function setConnected(state: GameState, playerId: string, connected: bool
 }
 
 /** Clocks only run once both sides have made a move (lichess convention). */
-const clockRunning = (s: GameState) => s.clocks !== null && s.moves.length >= 2;
+const clockRunning = (s: GameState) => s.clocks !== null && (s.hiddenPly ?? s.moves.length) >= 2;
 
 /** Remaining time per side at `now`, for display. */
 export function remainingMs(state: GameState, now: number): Record<Color, number> | null {

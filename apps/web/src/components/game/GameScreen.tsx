@@ -1,3 +1,4 @@
+import { roomChatPaused } from '@relay-chess/game';
 import { useContext, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ChessGameContext } from '@/contexts/ChessGame';
@@ -23,6 +24,7 @@ const GameScreen = ({ lightColor, darkColor }: { lightColor?: string; darkColor?
   const ctx = useContext(ChessGameContext);
   const desktop = useMediaQuery('(min-width: 1024px)');
   const { game, room, teamColor, isMyMove, moveHistoryFen, setMoveHistoryFen, roomError, drawOfferedBy } = ctx;
+  const chatPaused = roomChatPaused(room);
   const setup = !!room?.isPrivate && game?.status === 'waiting';
   const [tab, setTab] = useState<Tab>('moves');
   const seenChat = useRef(0);
@@ -73,11 +75,24 @@ const GameScreen = ({ lightColor, darkColor }: { lightColor?: string; darkColor?
 
   const board = (
     <div className="relative">
-      <ChessGame lightColor={lightColor} darkColor={darkColor} />
+      {game?.hiddenPly !== undefined && !isMyMove ? (
+        <div role="status" className="flex aspect-square flex-col items-center justify-center gap-2 rounded-md border border-line bg-raised px-6 text-center">
+          <strong>Board hidden</strong>
+          <p className="text-sm text-fg-muted">{teamColor ? 'The board will appear on your turn.' : 'The board will appear after the game.'}</p>
+        </div>
+      ) : (
+        game ? <ChessGame lightColor={lightColor} darkColor={darkColor} /> : <div className="aspect-square" />
+      )}
       {!game && (
         <div className="absolute inset-0 flex items-center justify-center rounded-md bg-bg/70 text-sm text-fg-muted">Connecting…</div>
       )}
     </div>
+  );
+
+  const chatNotice = (
+    <p role="status" className="border-t border-line px-4 py-4 text-sm text-fg-muted">
+      Room chat is paused until the game ends.
+    </p>
   );
 
   const reviewBanner = moveHistoryFen && (
@@ -128,16 +143,18 @@ const GameScreen = ({ lightColor, darkColor }: { lightColor?: string; darkColor?
             <div className="border-t border-line">
               <GameActions />
             </div>
-            <div className={`flex shrink-0 flex-col border-t border-line ${setup ? 'h-[220px]' : 'h-[300px]'}`}>
-              <div className="flex min-h-[40px] items-center justify-between px-4 pt-3">
-                <h2 className="text-sm font-semibold">Room chat</h2>
-                <MuteSpectators />
-                {!(teamColor && room?.spectators.length) && <span className="text-xs text-fg-subtle">everyone can read this</span>}
+            {chatPaused ? chatNotice : (
+              <div className={`flex shrink-0 flex-col border-t border-line ${setup ? 'h-[220px]' : 'h-[300px]'}`}>
+                <div className="flex min-h-[40px] items-center justify-between px-4 pt-3">
+                  <h2 className="text-sm font-semibold">Room chat</h2>
+                  <MuteSpectators />
+                  {!(teamColor && room?.spectators.length) && <span className="text-xs text-fg-subtle">everyone can read this</span>}
+                </div>
+                <div className="min-h-0 flex-1">
+                  <RoomChat />
+                </div>
               </div>
-              <div className="min-h-0 flex-1">
-                <RoomChat />
-              </div>
-            </div>
+            )}
           </aside>
         </div>
 
@@ -189,7 +206,8 @@ const GameScreen = ({ lightColor, darkColor }: { lightColor?: string; darkColor?
                   <MoveList />
                 </div>
               )}
-              {tab === 'chat' && (
+              {tab === 'chat' && chatPaused && chatNotice}
+              {tab === 'chat' && !chatPaused && (
                 <div className="flex h-[360px] flex-col">
                   <div className="flex justify-end px-3 pt-2 empty:hidden">
                     <MuteSpectators />

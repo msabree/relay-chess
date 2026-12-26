@@ -24,7 +24,7 @@ const MoveList = ({ horizontal = false }: { horizontal?: boolean }) => {
   const isViewing = (fen: string) => (moveHistoryFen ? moveHistoryFen === fen : fen === lastFen);
 
   if (moves.length === 0) {
-    return <p className="px-4 py-3 text-sm text-fg-subtle">{isGameOver ? 'No moves were played.' : 'No moves yet.'}</p>;
+    return <p className="px-4 py-3 text-sm text-fg-subtle">{game?.hiddenPly !== undefined ? 'Moves revealed after the game.' : isGameOver ? 'No moves were played.' : 'No moves yet.'}</p>;
   }
 
   const cell = (i: number) => {
