@@ -176,10 +176,9 @@ export const ChessGameProvider = ({ children, isLoggedIn = false, roomId }: Ches
 
   const [moveHistoryFen, setMoveHistoryFen] = useState('');
   // Optimistic position while a move is in flight; cleared by the next snapshot.
-  const [optimistic, setOptimistic] = useState<Chess | null>(null);
+  const [optimistic, setOptimistic] = useState<{ base: GameState; chess: Chess } | null>(null);
   const serverChess = useMemo(() => replay(game), [game]);
-  useEffect(() => setOptimistic(null), [game]);
-  const chessGame = optimistic ?? serverChess;
+  const chessGame = optimistic && optimistic.base === game ? optimistic.chess : serverChess;
 
   // Tick clocks while a timed game is running.
   const [now, setNow] = useState(() => Date.now());
@@ -247,7 +246,7 @@ export const ChessGameProvider = ({ children, isLoggedIn = false, roomId }: Ches
     } catch {
       return null;
     }
-    setOptimistic(next);
+    setOptimistic({ base: game, chess: next });
     room.move(move.from, move.to, move.promotion).then((res) => {
       if (!res.ok) {
         setOptimistic(null);
@@ -281,7 +280,8 @@ export const ChessGameProvider = ({ children, isLoggedIn = false, roomId }: Ches
       color: turn,
       isMove: true,
     },
-    isMyMove: !!game && !over && bothTeams && myColor === turn && mover?.id === userId,
+    isMyMove: !!game && !over && bothTeams && myColor === turn && mover?.id === userId &&
+      (game.hiddenPly === undefined || (!!game.fen && optimistic?.base !== game)),
     isMyMoveNext: !!game && !over && !!myColor && myColor !== turn && nextMover(game, myColor)?.id === userId,
     waitingOnTeamsToJoin:
       !game ||

@@ -62,16 +62,15 @@ export function attachRealtime(io: IO, deps: { config: Config; store: Store; ret
     isSupporter: deps.isSupporter,
     // Small patches by default; the whole room only when a patch can't say it.
     onState: (r) => {
-      // Shared patches contain the move and FEN. Hidden rooms need a fresh view
-      // for each recipient, including the full replay when the game ends.
-      if (r.hiddenBoard) {
-        for (const id of io.sockets.adapter.rooms.get(`room:${r.id}`) ?? []) {
-          const client = io.sockets.sockets.get(id);
-          if (client) client.emit('room:state', rooms.snapshot(r, client.data.who.id));
-        }
+      const patch = rooms.patch(r);
+      const viewer = patch && r.hiddenBoard ? rooms.boardViewer(r) : undefined;
+      if (patch && viewer) {
+        // Broadcast one redacted patch and one private patch across all joined tabs.
+        const audience = `room:${r.id}:user:${viewer}`;
+        io.to(`room:${r.id}`).except(audience).emit('room:patch', patch);
+        io.to(audience).emit('room:patch', { ...patch, game: { ...patch.game, fen: r.game.fen } });
         return;
       }
-      const patch = rooms.patch(r);
       if (patch) io.to(`room:${r.id}`).emit('room:patch', patch);
       else io.to(`room:${r.id}`).emit('room:state', rooms.snapshot(r));
     },
@@ -201,7 +200,7 @@ export function attachRealtime(io: IO, deps: { config: Config; store: Store; ret
         const r = rooms.join(p.roomId, who);
         if (!r.ok) return r;
         socket.data.rooms.add(p.roomId);
-        socket.join(`room:${p.roomId}`);
+        socket.join([`room:${p.roomId}`, `room:${p.roomId}:user:${who.id}`]);
       }
       return { ok: true, room: rooms.snapshot(rooms.get(p.roomId)!, who.id) };
     });
@@ -209,6 +208,7 @@ export function attachRealtime(io: IO, deps: { config: Config; store: Store; ret
     on('room:leave', S.roomRef, (p) => {
       if (!socket.data.rooms.delete(p.roomId)) return;
       socket.leave(`room:${p.roomId}`);
+      socket.leave(`room:${p.roomId}:user:${who.id}`);
       rooms.leave(p.roomId, who);
     });
 

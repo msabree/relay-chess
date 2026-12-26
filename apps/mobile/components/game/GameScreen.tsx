@@ -72,13 +72,13 @@ export default function GameScreen() {
     <View style={{ gap: 8 }}>
       <TeamBar color={top} />
       <View>
-        {room?.hiddenBoard && game?.status !== 'over' && !isMyMove ? (
+        {game?.hiddenPly !== undefined && !isMyMove ? (
           <View style={{ aspectRatio: 1, alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: c.raised }}>
             <Text style={{ fontWeight: '600' }}>Board hidden</Text>
             <Text variant="small" tone="muted">{teamColor ? 'The board will appear on your turn.' : 'The board will appear after the game.'}</Text>
           </View>
         ) : (
-          <ChessGame />
+          game ? <ChessGame /> : <View style={{ aspectRatio: 1 }} />
         )}
         {!game && (
           <View style={[StyleSheet.absoluteFill, styles.connecting, { backgroundColor: alpha(c.bg, 0.7) }]}>

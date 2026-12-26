@@ -1,4 +1,4 @@
-import { applyPatch, nextMover, type RoomPatch, type RoomSnapshot } from '@relay-chess/game';
+import { applyPatch, nextMover, remainingMs, type RoomPatch, type RoomSnapshot } from '@relay-chess/game';
 import { io as connect } from 'socket.io-client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { bucket } from '../src/leaderboard';
@@ -517,6 +517,55 @@ describe('room patches', () => {
 });
 
 describe('hidden board', () => {
+  it('keeps the board private across disconnects, new tabs and a timed relay handoff', async () => {
+    const players = await Promise.all([1, 2, 3, 4].map(() => t.player()));
+    const { id: roomId, game } = await privateRoom(players, '5+5');
+    const seat = (id: string) => players.find((p) => p.user.id === id)!;
+    const white = seat(game.teams.w[0]!.id);
+    const black = seat(game.teams.b[0]!.id);
+    const partner = seat(game.teams.b[1]!.id);
+    const extra = await t.client(black.token);
+    await extra.emitWithAck('room:join', { roomId });
+    await white.socket.emitWithAck('room:hiddenBoard', { roomId, enabled: true });
+    const first = next(extra, 'room:patch');
+    await white.socket.emitWithAck('game:move', { roomId, from: 'e2', to: 'e4' });
+    const [patch] = await first;
+    expect(patch.move).toBeUndefined();
+    expect(patch.game.fen).toContain('4P3');
+    expect(patch.game.hiddenPly).toBe(1);
+    expect((await t.api('/live-games')).body.games).toEqual([]);
+    expect((await t.api('/games/' + roomId)).status).toBe(404);
+
+    extra.emit('room:leave', { roomId });
+    const takeover = nextState(partner.socket, (r) => !!r.game.fen);
+    black.socket.disconnect();
+    expect((await takeover).game.fen).toBe(patch.game.fen);
+    const hiddenAgain = nextState(partner.socket, (r) => !r.game.fen);
+    const back = await t.client(black.token);
+    expect(await back.emitWithAck('room:join', { roomId })).toMatchObject({
+      room: { game: { moves: [], fen: patch.game.fen } },
+    });
+    await hiddenAgain;
+    const second = nextState(white.socket, (r) => r.game.hiddenPly === 2);
+    await back.emitWithAck('game:move', { roomId, from: 'e7', to: 'e5' });
+    const { game: waiting } = await second;
+    expect(waiting.fen).toBe('');
+    expect(remainingMs(waiting, waiting.turnStartedAt! + 1000)).toEqual({ w: 299000, b: 300000 });
+    expect(await white.socket.emitWithAck('game:abort', { roomId })).toMatchObject({ ok: false });
+  });
+
+  it('allows opting out before play and restores ordinary patches', async () => {
+    const players = await Promise.all([t.player(), t.player()]);
+    const { id: roomId, game } = await privateRoom(players);
+    const white = players.find((p) => p.user.id === nextMover(game)!.id)!.socket;
+    await white.emitWithAck('room:hiddenBoard', { roomId, enabled: true });
+    await white.emitWithAck('room:hiddenBoard', { roomId, enabled: false });
+    const update = nextState(white, (r) => r.game.moves.length === 1);
+    await white.emitWithAck('game:move', { roomId, from: 'e2', to: 'e4' });
+    expect((await update).game.hiddenPly).toBeUndefined();
+    expect(gapsOf(white)).toBe(0);
+  });
+
   it('reveals only the current position to the mover and restores history at mate', async () => {
     const players = await Promise.all([1, 2, 3, 4].map(() => t.player()));
     const { id: roomId } = await privateRoom(players);
@@ -555,5 +604,12 @@ describe('hidden board', () => {
       expect(room.game.fen).toBe(room.game.moves.at(-1)!.fen);
     }
     expect(await watcher.socket.emitWithAck('room:join', { roomId })).toMatchObject({ room: { game: rooms[0]!.game } });
+    const rematch = await host.emitWithAck('game:rematch', { roomId });
+    if (!rematch.ok) throw new Error(rematch.error);
+    expect(await watcher.socket.emitWithAck('room:join', { roomId: rematch.roomId })).toMatchObject({
+      room: { hiddenBoard: true, game: { fen: '', moves: [] } },
+    });
+    expect(await watcher.socket.emitWithAck('room:hiddenBoard', { roomId: rematch.roomId, enabled: false }))
+      .toMatchObject({ ok: false, error: 'not-seated' });
   });
 });

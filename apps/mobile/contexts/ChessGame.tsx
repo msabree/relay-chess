@@ -275,7 +275,8 @@ export const ChessGameProvider = ({ children, isLoggedIn = false, roomId }: Ches
       color: turn,
       isMove: true,
     },
-    isMyMove: !!game && !over && bothTeams && myColor === turn && mover?.id === userId,
+    isMyMove: !!game && !over && bothTeams && myColor === turn && mover?.id === userId &&
+      (game.hiddenPly === undefined || (!!game.fen && optimistic?.base !== game)),
     isMyMoveNext: !!game && !over && !!myColor && myColor !== turn && nextMover(game, myColor)?.id === userId,
     waitingOnTeamsToJoin:
       !game ||

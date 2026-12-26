@@ -42,7 +42,7 @@ const Room = () => {
         <meta name="robots" content="noindex" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
       </Head>
-      <ChessGameProvider roomId={roomId}>
+      <ChessGameProvider key={roomId} roomId={roomId}>
         <NavigationBar compact />
         <div className={arena ? 'min-h-[calc(100dvh-56px)]' : undefined} style={arena ? { backgroundImage: arena.backdrop } : undefined} data-arena={arena?.value}>
           <GameScreen lightColor={colors.light} darkColor={colors.dark} />

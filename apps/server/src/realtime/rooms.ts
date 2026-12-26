@@ -169,10 +169,20 @@ export class RoomService {
     return room;
   }
 
-  snapshot(room: Room, viewerId?: string): RoomSnapshot {
+  /** Only a seated mover with an opponent may receive a hidden position. */
+  boardViewer(room: Room): string | undefined {
+    return room.game.teams.b.length ? nextMover(room.game)?.id : undefined;
+  }
+
+  /** Live hidden rooms expose the ply count for clocks, never the move list. */
+  private gameFor(room: Room, viewerId?: string): GameState {
     const { game } = room;
-    const hidden = room.hiddenBoard && game.status !== 'over';
-    const canSee = viewerId && nextMover(game)?.id === viewerId && game.teams.b.length > 0;
+    if (!room.hiddenBoard || game.status === 'over') return game;
+    const canSee = viewerId && viewerId === this.boardViewer(room);
+    return { ...game, hiddenPly: game.moves.length, moves: [], fen: canSee ? game.fen : '' };
+  }
+
+  snapshot(room: Room, viewerId?: string): RoomSnapshot {
     return {
       id: room.id,
       isPrivate: room.isPrivate,
@@ -180,9 +190,7 @@ export class RoomService {
       watchable: room.watchable,
       spectatorsMuted: room.spectatorsMuted,
       createdAt: room.createdAt,
-      game: hidden
-        ? { ...game, hiddenPly: game.moves.length, moves: [], fen: canSee ? game.fen : '' }
-        : game,
+      game: this.gameFor(room, viewerId),
       spectators: [...room.spectators.values()].slice(0, SPECTATOR_SAMPLE),
       spectatorCount: room.spectators.size,
       chat: room.chat,
@@ -199,7 +207,9 @@ export class RoomService {
    * patch can't express the change, so the caller sends the whole room instead.
    */
   patch(room: Room): RoomPatch | null {
-    const { moves, ...game } = room.game;
+    // A patch cannot restore the previously withheld history, even for a short game.
+    if (room.hiddenBoard && room.game.status === 'over') return null;
+    const { moves, ...game } = this.gameFor(room);
     const added = moves.length - room.sentMoves;
     room.sentMoves = moves.length;
     if (added > 1) return null;
@@ -443,7 +453,7 @@ export class RoomService {
    * hands out seats, so it must stay link-only.
    */
   private listed(r: Room) {
-    return !r.isPrivate || (r.watchable && r.game.status !== 'waiting');
+    return !r.hiddenBoard && (!r.isPrivate || (r.watchable && r.game.status !== 'waiting'));
   }
 
   /** Drop rooms nobody has touched for a while. */
