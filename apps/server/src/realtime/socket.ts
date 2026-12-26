@@ -36,6 +36,7 @@ const S = {
   create: z.object({ timeControl }),
   seat: z.object({ roomId, team: z.enum(['w', 'b', 'spectator']) }),
   time: z.object({ roomId, timeControl }),
+  hiddenBoard: z.object({ roomId, enabled: z.boolean() }),
   watchable: z.object({ roomId, watchable: z.boolean() }),
   muteSpectators: z.object({ roomId, muted: z.boolean() }),
   move: z.object({ roomId, from: square, to: square, promotion: z.enum(['q', 'r', 'b', 'n']).optional() }),
@@ -61,6 +62,15 @@ export function attachRealtime(io: IO, deps: { config: Config; store: Store; ret
     isSupporter: deps.isSupporter,
     // Small patches by default; the whole room only when a patch can't say it.
     onState: (r) => {
+      // Shared patches contain the move and FEN. Hidden rooms need a fresh view
+      // for each recipient, including the full replay when the game ends.
+      if (r.hiddenBoard) {
+        for (const id of io.sockets.adapter.rooms.get(`room:${r.id}`) ?? []) {
+          const client = io.sockets.sockets.get(id);
+          if (client) client.emit('room:state', rooms.snapshot(r, client.data.who.id));
+        }
+        return;
+      }
       const patch = rooms.patch(r);
       if (patch) io.to(`room:${r.id}`).emit('room:patch', patch);
       else io.to(`room:${r.id}`).emit('room:state', rooms.snapshot(r));
@@ -193,7 +203,7 @@ export function attachRealtime(io: IO, deps: { config: Config; store: Store; ret
         socket.data.rooms.add(p.roomId);
         socket.join(`room:${p.roomId}`);
       }
-      return { ok: true, room: rooms.snapshot(rooms.get(p.roomId)!) };
+      return { ok: true, room: rooms.snapshot(rooms.get(p.roomId)!, who.id) };
     });
 
     on('room:leave', S.roomRef, (p) => {
@@ -208,6 +218,7 @@ export function attachRealtime(io: IO, deps: { config: Config; store: Store; ret
 
     on('room:seat', S.seat, guard((p) => done(rooms.seat(p.roomId, who, p.team))));
     on('room:time', S.time, guard((p) => done(rooms.setTime(p.roomId, who, parseTimeControl(p.timeControl) ?? null))));
+    on('room:hiddenBoard', S.hiddenBoard, guard((p) => done(rooms.setHiddenBoard(p.roomId, who, p.enabled))));
     on('room:watchable', S.watchable, guard((p) => done(rooms.setWatchable(p.roomId, who, p.watchable))));
     on('room:mute-spectators', S.muteSpectators, guard((p) => done(rooms.setSpectatorsMuted(p.roomId, who, p.muted))));
     on('game:move', S.move, guard((p) => done(rooms.move(p.roomId, who, p))));

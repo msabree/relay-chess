@@ -89,7 +89,7 @@ const GameActions = () => {
 
   if (game.status === 'waiting' && room?.isPrivate) return null;
 
-  if (game.moves.length < 2) {
+  if ((game.hiddenPly ?? game.moves.length) < 2) {
     return (
       <div className="flex gap-2 p-3">
         <button type="button" onClick={abortGame} className={btn}>

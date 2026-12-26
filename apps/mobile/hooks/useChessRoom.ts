@@ -92,6 +92,7 @@ const useChessRoom = (roomId: string) => {
     changeTeam: (team: Color | 'spectator') => request(socket, 'room:seat', { roomId, team }),
     /** timer in the web's "5,3" format */
     setTimer: (timer: string): Promise<Ack> => request(socket, 'room:time', { roomId, timeControl: toServerTimer(timer) }),
+    setHiddenBoard: (enabled: boolean): Promise<Ack> => request(socket, 'room:hiddenBoard', { roomId, enabled }),
     setWatchable: (watchable: boolean): Promise<Ack> => request(socket, 'room:watchable', { roomId, watchable }),
     setSpectatorsMuted: (muted: boolean): Promise<Ack> => request(socket, 'room:mute-spectators', { roomId, muted }),
   };

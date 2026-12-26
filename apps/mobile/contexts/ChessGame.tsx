@@ -68,6 +68,7 @@ interface ChessGameContextProps {
   changeTeam: (team: 'w' | 'b' | 'spectator') => void;
   offerRematch: () => void;
   updateTimer: (timer: string) => void;
+  setHiddenBoard: (enabled: boolean) => void;
   setWatchable: (watchable: boolean) => void;
   setSpectatorsMuted: (muted: boolean) => void;
 }
@@ -122,6 +123,7 @@ export const ChessGameContext = createContext<ChessGameContextProps>({
   changeTeam: noop,
   offerRematch: noop,
   updateTimer: noop,
+  setHiddenBoard: noop,
   setWatchable: noop,
   setSpectatorsMuted: noop,
 });
@@ -137,6 +139,7 @@ interface ChessGameProviderProps {
 }
 
 const replay = (game: GameState | undefined) => {
+  if (game?.hiddenPly !== undefined) return new Chess(game.fen || undefined);
   const chess = new Chess();
   for (const m of game?.moves ?? []) chess.move({ from: m.from, to: m.to, promotion: m.promotion });
   return chess;
@@ -285,7 +288,7 @@ export const ChessGameProvider = ({ children, isLoggedIn = false, roomId }: Ches
     isGameOver: over,
     isDraw: over && result?.winner === null && result?.reason !== 'aborted',
     usernameResigned: result?.reason === 'resign' && result.by ? (names.get(result.by) ?? '') : '',
-    canResign: (game?.moves.length ?? 0) > 1,
+    canResign: (game?.hiddenPly ?? game?.moves.length ?? 0) > 1,
     colorResigned: result?.reason === 'resign' && result.winner ? (result.winner === 'w' ? 'b' : 'w') : undefined,
     isGameAborted: result?.reason === 'aborted',
     gameTimedOut: result?.reason === 'timeout',
@@ -319,6 +322,7 @@ export const ChessGameProvider = ({ children, isLoggedIn = false, roomId }: Ches
         else fail('Rematch failed')(res);
       }),
     updateTimer: (timer: string) => void room.setTimer(timer).then(fail('Could not change the timer')),
+    setHiddenBoard: (enabled: boolean) => void room.setHiddenBoard(enabled).then(fail('Could not change board visibility')),
     setWatchable: (watchable: boolean) => void room.setWatchable(watchable).then(fail('Could not change who can watch')),
     setSpectatorsMuted: (muted: boolean) => void room.setSpectatorsMuted(muted).then(fail('Could not change spectator chat')),
   };

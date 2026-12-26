@@ -10,6 +10,7 @@ Play it at [relaychess.com](https://relaychess.com).
 
 - Two teams, White and Black, 1 to 4 players each (2v2 is the classic).
 - Seat order is relay order: White seat 1, Black seat 1, White seat 2, Black seat 2, then repeat.
+- In private room setup, turn on **Hide board between turns** before the first move. Only the current player sees the position. The game stays off Live Games, and everyone gets the full move history when it ends.
 - If a teammate disconnects, the relay skips them until they're back. If a whole team leaves mid-game, it forfeits after a minute.
 - Standard chess rules otherwise: checkmate, resign, draw by agreement (both teams), stalemate, repetition, 50-move rule, flag fall.
 - No accounts. You get a random nickname you can change, remembered by your browser. The leaderboard is just for fun and resets daily and weekly.

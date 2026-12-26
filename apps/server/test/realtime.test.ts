@@ -515,3 +515,45 @@ describe('room patches', () => {
     expect(r.game.moves.map((m) => m.san)).toEqual(['e4', 'e5', 'Nf3']);
   });
 });
+
+describe('hidden board', () => {
+  it('reveals only the current position to the mover and restores history at mate', async () => {
+    const players = await Promise.all([1, 2, 3, 4].map(() => t.player()));
+    const { id: roomId } = await privateRoom(players);
+    const host = players[0]!.socket;
+    const watcher = await t.player();
+    const views = players.map(({ socket }) => nextState(socket, (r) => !!r.hiddenBoard));
+    await host.emitWithAck('room:watchable', { roomId, watchable: true });
+    expect(await host.emitWithAck('room:hiddenBoard', { roomId, enabled: true })).toEqual({ ok: true });
+    let rooms = await Promise.all(views);
+    expect(rooms[0]!.watchable).toBe(false);
+    expect(await host.emitWithAck('room:watchable', { roomId, watchable: true })).toMatchObject({ ok: false });
+
+    for (const [ply, [from, to]] of FOOLS_MATE.entries()) {
+      const mover = nextMover(rooms[0]!.game)!;
+      for (const [i, room] of rooms.entries()) {
+        expect(room.game.moves).toEqual([]);
+        expect(room.game.hiddenPly).toBe(ply);
+        expect(!!room.game.fen).toBe(players[i]!.user.id === mover.id);
+      }
+      const updates = players.map(({ socket }) => nextState(socket, (r) => r.game.hiddenPly !== ply));
+      const player = players.find((p) => p.user.id === mover.id)!;
+      expect(await player.socket.emitWithAck('game:move', { roomId, from, to })).toEqual({ ok: true });
+      rooms = await Promise.all(updates);
+      if (ply === 0) {
+        expect(await host.emitWithAck('room:hiddenBoard', { roomId, enabled: false })).toMatchObject({ ok: false });
+        for (const socket of [player.socket, watcher.socket]) {
+          expect(await socket.emitWithAck('room:join', { roomId })).toMatchObject({
+            ok: true, room: { game: { fen: '', moves: [], hiddenPly: 1 } },
+          });
+        }
+      }
+    }
+    for (const room of rooms) {
+      expect(room.game.status).toBe('over');
+      expect(room.game.moves).toHaveLength(4);
+      expect(room.game.fen).toBe(room.game.moves.at(-1)!.fen);
+    }
+    expect(await watcher.socket.emitWithAck('room:join', { roomId })).toMatchObject({ room: { game: rooms[0]!.game } });
+  });
+});

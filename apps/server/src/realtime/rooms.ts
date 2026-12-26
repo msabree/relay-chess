@@ -10,6 +10,7 @@ import {
   join as joinTeam,
   leave as leaveTeam,
   msUntilFlag,
+  nextMover,
   remainingMs,
   offerDraw,
   resign,
@@ -49,6 +50,7 @@ export interface Room {
   isPrivate: boolean;
   /** private room opened up to anyone: listed on live games */
   watchable: boolean;
+  hiddenBoard: boolean;
   /** players turned off spectator chat (applies while the game is on) */
   spectatorsMuted: boolean;
   createdAt: number;
@@ -134,11 +136,12 @@ export class RoomService {
     return this.rooms.size;
   }
 
-  create(opts: { isPrivate: boolean; isRematch?: boolean; watchable?: boolean; spectatorsMuted?: boolean; timeControl: TimeControl | null; teams?: Partial<Record<Color, Identity[]>> }): Room {
+  create(opts: { isPrivate: boolean; hiddenBoard?: boolean; isRematch?: boolean; watchable?: boolean; spectatorsMuted?: boolean; timeControl: TimeControl | null; teams?: Partial<Record<Color, Identity[]>> }): Room {
     const id = randomBytes(8).toString('base64url');
     const room: Room = {
       id,
       isPrivate: opts.isPrivate,
+      hiddenBoard: opts.hiddenBoard ?? false,
       watchable: opts.watchable ?? false,
       spectatorsMuted: opts.spectatorsMuted ?? false,
       createdAt: this.now(),
@@ -166,14 +169,20 @@ export class RoomService {
     return room;
   }
 
-  snapshot(room: Room): RoomSnapshot {
+  snapshot(room: Room, viewerId?: string): RoomSnapshot {
+    const { game } = room;
+    const hidden = room.hiddenBoard && game.status !== 'over';
+    const canSee = viewerId && nextMover(game)?.id === viewerId && game.teams.b.length > 0;
     return {
       id: room.id,
       isPrivate: room.isPrivate,
+      hiddenBoard: room.hiddenBoard,
       watchable: room.watchable,
       spectatorsMuted: room.spectatorsMuted,
       createdAt: room.createdAt,
-      game: room.game,
+      game: hidden
+        ? { ...game, hiddenPly: game.moves.length, moves: [], fen: canSee ? game.fen : '' }
+        : game,
       spectators: [...room.spectators.values()].slice(0, SPECTATOR_SAMPLE),
       spectatorCount: room.spectators.size,
       chat: room.chat,
@@ -197,6 +206,7 @@ export class RoomService {
     return {
       id: room.id,
       isPrivate: room.isPrivate,
+      hiddenBoard: room.hiddenBoard,
       watchable: room.watchable,
       spectatorsMuted: room.spectatorsMuted,
       createdAt: room.createdAt,
@@ -290,12 +300,26 @@ export class RoomService {
     });
   }
 
+  setHiddenBoard(roomId: string, who: Identity, enabled: boolean): RoomResult {
+    const room = this.rooms.get(roomId);
+    if (!room) return fail('room-not-found');
+    if (!room.isPrivate || room.game.status !== 'waiting') return fail('not-waiting');
+    if (!colorOf(room.game, who.id)) return fail('not-seated');
+    if (room.hiddenBoard !== enabled) {
+      room.hiddenBoard = enabled;
+      if (enabled) room.watchable = false;
+      this.changed(room);
+    }
+    return { ok: true, value: room };
+  }
+
   /** Any seated player can open a friend room up to the live games list (or close it). */
   setWatchable(roomId: string, who: Identity, watchable: boolean): RoomResult {
     const room = this.rooms.get(roomId);
     if (!room) return fail('room-not-found');
     if (!colorOf(room.game, who.id)) return fail('not-seated');
     if (room.game.status === 'over') return fail('game-over');
+    if (room.hiddenBoard) return fail('hidden-board');
     if (room.watchable !== watchable) {
       room.watchable = watchable;
       this.changed(room);
@@ -344,6 +368,7 @@ export class RoomService {
     const next = this.create({
       isPrivate: room.isPrivate,
       isRematch: true,
+      hiddenBoard: room.hiddenBoard,
       watchable: room.watchable,
       spectatorsMuted: room.spectatorsMuted,
       timeControl: room.game.timeControl,

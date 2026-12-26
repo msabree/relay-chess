@@ -131,7 +131,7 @@ export default function GameActions() {
 
   if (game.status === 'waiting' && room?.isPrivate) return null;
 
-  if (game.moves.length < 2) {
+  if ((game.hiddenPly ?? game.moves.length) < 2) {
     return (
       <View style={styles.wrap}>
         <Button variant="secondary" onPress={abortGame}>

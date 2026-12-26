@@ -73,7 +73,14 @@ const GameScreen = ({ lightColor, darkColor }: { lightColor?: string; darkColor?
 
   const board = (
     <div className="relative">
-      <ChessGame lightColor={lightColor} darkColor={darkColor} />
+      {room?.hiddenBoard && game?.status !== 'over' && !isMyMove ? (
+        <div role="status" className="flex aspect-square flex-col items-center justify-center gap-2 rounded-md border border-line bg-raised px-6 text-center">
+          <strong>Board hidden</strong>
+          <p className="text-sm text-fg-muted">{teamColor ? 'The board will appear on your turn.' : 'The board will appear after the game.'}</p>
+        </div>
+      ) : (
+        <ChessGame lightColor={lightColor} darkColor={darkColor} />
+      )}
       {!game && (
         <div className="absolute inset-0 flex items-center justify-center rounded-md bg-bg/70 text-sm text-fg-muted">Connecting…</div>
       )}

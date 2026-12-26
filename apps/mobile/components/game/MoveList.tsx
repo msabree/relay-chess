@@ -25,7 +25,7 @@ export default function MoveList({ horizontal = false }: { horizontal?: boolean 
   if (moves.length === 0) {
     return (
       <Text variant="small" tone="subtle" style={{ paddingHorizontal: 14, paddingVertical: 10 }}>
-        {isGameOver ? 'No moves were played.' : 'No moves yet.'}
+        {game?.hiddenPly !== undefined ? 'Moves revealed after the game.' : isGameOver ? 'No moves were played.' : 'No moves yet.'}
       </Text>
     );
   }
