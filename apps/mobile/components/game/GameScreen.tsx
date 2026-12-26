@@ -1,3 +1,4 @@
+import { roomChatPaused } from '@relay-chess/game';
 import ChessGame from '@/components/ChessGame';
 import Button from '@/components/ui/Button';
 import { Text } from '@/components/ui/Text';
@@ -26,6 +27,7 @@ export default function GameScreen() {
   const { c } = useTheme();
   const { game, room, teamColor, isMyMove, moveHistoryFen, setMoveHistoryFen, roomError, drawOfferedBy } =
     useContext(ChessGameContext);
+  const chatPaused = roomChatPaused(room);
   const setup = !!room?.isPrivate && game?.status === 'waiting';
   const tabs: Tab[] = setup ? ['setup', 'chat'] : ['moves', 'chat'];
   const [picked, setPicked] = useState<Tab | null>(null);
@@ -146,7 +148,12 @@ export default function GameScreen() {
       <View style={[styles.panel, { borderColor: c.line, backgroundColor: c.surface }]}>
         {tab === 'setup' && <RoomSetup />}
         {tab === 'moves' && <MoveList />}
-        {tab === 'chat' && (
+        {tab === 'chat' && chatPaused && (
+          <Text variant="small" tone="muted" style={{ padding: 14 }} accessibilityLiveRegion="polite">
+            Room chat is paused until the game ends.
+          </Text>
+        )}
+        {tab === 'chat' && !chatPaused && (
           <>
             <View style={{ alignItems: 'flex-end', paddingHorizontal: 8, paddingTop: 8 }}>
               <MuteSpectators />

@@ -14,6 +14,7 @@ import {
   remainingMs,
   offerDraw,
   resign,
+  roomChatPaused,
   setConnected,
   setTimeControl,
   takeSeat,
@@ -393,6 +394,7 @@ export class RoomService {
     const room = this.rooms.get(roomId);
     if (!room) return fail('room-not-found');
     if (!room.presence.has(who.id)) return fail('not-in-room');
+    if (roomChatPaused(room)) return fail('chat-paused');
     // Muted spectators can't hint mid-game; they can talk again once it's over.
     if (room.spectatorsMuted && room.game.status === 'playing' && !colorOf(room.game, who.id)) return fail('spectators-muted');
     const clean = text.trim().slice(0, 500);

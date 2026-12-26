@@ -517,6 +517,28 @@ describe('room patches', () => {
 });
 
 describe('hidden board', () => {
+  it('pauses room chat for players and spectators only while playing', async () => {
+    const players = await Promise.all([t.player(), t.player()]);
+    const { id: roomId, game } = await privateRoom(players);
+    const white = players.find((p) => p.user.id === nextMover(game)!.id)!;
+    const send = (p: Player, text: string) => p.socket.emitWithAck('chat:send', { roomId, text });
+    await white.socket.emitWithAck('room:hiddenBoard', { roomId, enabled: true });
+    expect(await send(white, 'Ready?')).toEqual({ ok: true });
+    expect(await white.socket.emitWithAck('game:move', { roomId, from: 'e2', to: 'e4' })).toEqual({ ok: true });
+
+    const watcher = await t.player();
+    await watcher.socket.emitWithAck('room:join', { roomId });
+    for (const p of [...players, watcher]) {
+      expect(await send(p, 'Play e5')).toEqual({ ok: false, error: 'chat-paused' });
+    }
+    expect(await white.socket.emitWithAck('game:abort', { roomId })).toEqual({ ok: true });
+    expect(await send(watcher, 'Rematch?')).toEqual({ ok: true });
+    expect(await send(white, 'Yes')).toEqual({ ok: true });
+    const view = await watcher.socket.emitWithAck('room:join', { roomId });
+    if (!view.ok) throw new Error(view.error);
+    expect(view.room.chat.map((m) => m.text)).toEqual(['Ready?', 'Rematch?', 'Yes']);
+  });
+
   it('keeps the board private across disconnects, new tabs and a timed relay handoff', async () => {
     const players = await Promise.all([1, 2, 3, 4].map(() => t.player()));
     const { id: roomId, game } = await privateRoom(players, '5+5');

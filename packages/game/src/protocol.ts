@@ -50,6 +50,10 @@ export interface RoomSnapshot {
   v: number;
 }
 
+export function roomChatPaused(room?: Pick<RoomSnapshot, 'hiddenBoard' | 'game'>): boolean {
+  return !!room?.hiddenBoard && room.game.status === 'playing';
+}
+
 /**
  * What changed in a room, sent instead of the whole room. Apply it only on top
  * of version v - 1; otherwise ask for the full room again (room:join).

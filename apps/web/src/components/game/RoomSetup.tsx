@@ -126,7 +126,7 @@ const RoomSetup = () => {
         <span>
           <span className="block text-sm font-semibold">Hide board between turns</span>
           <span className="block text-xs text-fg-subtle">
-            You see the board only on your turn. Everyone can review the moves after the game.
+            You see the board only on your turn. Chat pauses after the first move. Chat and move history are available when the game ends.
           </span>
         </span>
       </label>

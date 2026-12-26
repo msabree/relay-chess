@@ -148,7 +148,7 @@ export default function RoomSetup() {
             Hide board between turns
           </Text>
           <Text variant="caption" tone="subtle">
-            You see the board only on your turn. Everyone can review the moves after the game.
+            You see the board only on your turn. Chat pauses after the first move. Chat and move history are available when the game ends.
           </Text>
         </View>
         <Switch

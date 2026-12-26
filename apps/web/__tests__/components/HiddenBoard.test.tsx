@@ -43,11 +43,14 @@ it('renders the actual position only on turn and clears it until reconnect finis
   await screen.findByText('Board hidden');
   expect(screen.queryByTestId('position')).toBeNull();
   expect((screen.getByLabelText(/Hide board between turns/) as HTMLInputElement).checked).toBe(true);
+  expect(screen.getByLabelText('Message the room')).toBeTruthy();
   const patch = socket.on.mock.calls.find(([name]) => name === 'room:patch')![1];
   const { moves: _moves, ...state } = start;
   act(() => patch({ id: start.id, v: 2, serverNow: Date.now(), moveCount: 0,
     game: { ...state, status: 'playing', hiddenPly: 1, fen } }));
   expect(screen.getByTestId('position').textContent).toBe(fen);
+  expect(screen.queryByLabelText('Message the room')).toBeNull();
+  expect(screen.getByText('Room chat is paused until the game ends.')).toBeTruthy();
   expect(screen.getByText('Moves revealed after the game.')).toBeTruthy();
   // No board while the server validates our move. A rejection restores our turn.
   let rejectMove!: () => void;
